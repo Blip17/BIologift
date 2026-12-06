@@ -1,0 +1,6 @@
+{
+  "name": "Biology Overdrive",
+  "description": "Interactive gamified Grade 9 genetics and biotechnology research simulator preparing students for Ujian Akhir Semester Biologi Kelas 9 Semester 1.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
