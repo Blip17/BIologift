@@ -11,9 +11,9 @@ export function TopNav({ currentView, onNavigate, canAccessFacility }: TopNavPro
   const navItems: { view: AppView; label: string }[] = [
     { view: 'hq', label: 'Headquarters' },
     { view: 'modes', label: 'Game Modes' },
+    { view: 'friends', label: 'Friends' },
     { view: 'adaptive', label: 'Adaptive Lab' },
     { view: 'achievements', label: 'Collection' },
-    { view: 'exam', label: 'Final Exam' },
   ];
 
   const handleNav = (view: AppView) => {
@@ -70,10 +70,10 @@ export function TopNav({ currentView, onNavigate, canAccessFacility }: TopNavPro
           ) : (
             <button
               type="button"
-              onClick={() => handleNav('profile')}
+              onClick={() => handleNav('login')}
               className="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Enter Facility
+              Sign In
             </button>
           )}
         </div>

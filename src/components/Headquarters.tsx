@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   ArrowRight,
-  Award,
   Brain,
   CheckCircle2,
   Compass,
@@ -10,6 +9,7 @@ import {
   Lock,
   Sparkles,
   Unlock,
+  Users,
 } from 'lucide-react';
 import { ZONES } from '../data/curriculum';
 import { TOPIC_LABELS } from '../data/achievements';
@@ -222,17 +222,17 @@ export function Headquarters({
           type="button"
           onClick={() => {
             soundFX.click();
-            onNavigate('achievements');
+            onNavigate('friends');
           }}
           className="flex items-start gap-3 rounded-xl border border-slate-800 bg-[#0D1322] p-5 text-left hover:border-lime-500/50 transition-colors cursor-pointer"
         >
-          <Award className="mt-0.5 h-5 w-5 shrink-0 text-lime-400" />
+          <Users className="mt-0.5 h-5 w-5 shrink-0 text-lime-400" />
           <div>
             <p className="font-display text-sm font-semibold text-slate-100">
-              Collection &amp; Lab Shop
+              Friends &amp; Live Activity
             </p>
             <p className="mt-1 text-xs text-slate-400">
-              {player.achievements.length} badges · {player.coins} Research Coins available.
+              See which classmates are online and track recent lab milestones.
             </p>
           </div>
         </button>

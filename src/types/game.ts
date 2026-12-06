@@ -1,12 +1,14 @@
 export type ZoneId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export type AppView =
+  | 'login'
   | 'intro'
   | 'profile'
   | 'hq'
   | 'zone'
   | 'modes'
   | 'adaptive'
+  | 'friends'
   | 'achievements'
   | 'exam';
 

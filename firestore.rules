@@ -1,0 +1,198 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAvatar(avatarId) {
+      return avatarId in ['dna', 'microscope', 'sprout', 'flask'];
+    }
+
+    function isValidTheme(theme) {
+      return theme in ['obsidian', 'aurora', 'emerald'];
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isBoundedIntList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is int);
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidResearcher(data) {
+      return data.keys().hasAll([
+          'uid', 'researcherName', 'avatarId', 'rankTitle',
+          'xp', 'level', 'knowledgeScore', 'completedCount',
+          'currentActivity', 'isOnline', 'isPublicProfile',
+          'lastSeen', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'researcherName', 'avatarId', 'rankTitle',
+          'xp', 'level', 'knowledgeScore', 'completedCount',
+          'currentActivity', 'isOnline', 'isPublicProfile',
+          'lastSeen', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.researcherName is string && data.researcherName.size() >= 2 && data.researcherName.size() <= 40
+        && data.avatarId is string && isValidAvatar(data.avatarId)
+        && data.rankTitle is string && data.rankTitle.size() >= 2 && data.rankTitle.size() <= 40
+        && data.xp is int && data.xp >= 0 && data.xp <= 1000000
+        && data.level is int && data.level >= 1 && data.level <= 200
+        && data.knowledgeScore is int && data.knowledgeScore >= 0 && data.knowledgeScore <= 100
+        && data.completedCount is int && data.completedCount >= 0 && data.completedCount <= 100
+        && data.currentActivity is string && data.currentActivity.size() >= 1 && data.currentActivity.size() <= 80
+        && data.isOnline is bool
+        && data.isPublicProfile is bool
+        && data.lastSeen is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateState(data) {
+      return data.keys().hasAll([
+          'uid', 'researcherName', 'avatarId', 'xp', 'level',
+          'coins', 'streak', 'lastActiveDay', 'activeTheme', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'researcherName', 'avatarId', 'xp', 'level',
+          'coins', 'streak', 'lastActiveDay', 'activeTheme',
+          'unlockedZones', 'completedActivities', 'bossesDefeated',
+          'achievements', 'unlockedThemes', 'unlockedDecorations',
+          'topicMasteries', 'soundEnabled', 'musicEnabled', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.researcherName is string && data.researcherName.size() >= 2 && data.researcherName.size() <= 40
+        && data.avatarId is string && isValidAvatar(data.avatarId)
+        && data.xp is int && data.xp >= 0 && data.xp <= 1000000
+        && data.level is int && data.level >= 1 && data.level <= 200
+        && data.coins is int && data.coins >= 0 && data.coins <= 1000000
+        && data.streak is int && data.streak >= 1 && data.streak <= 5000
+        && data.lastActiveDay is string && data.lastActiveDay.size() >= 8 && data.lastActiveDay.size() <= 16
+        && data.activeTheme is string && isValidTheme(data.activeTheme)
+        && (!('unlockedZones' in data) || isBoundedIntList(data.unlockedZones, 8))
+        && (!('completedActivities' in data) || isBoundedStringList(data.completedActivities, 50))
+        && (!('bossesDefeated' in data) || isBoundedStringList(data.bossesDefeated, 12))
+        && (!('achievements' in data) || isBoundedStringList(data.achievements, 30))
+        && (!('unlockedThemes' in data) || isBoundedStringList(data.unlockedThemes, 5))
+        && (!('unlockedDecorations' in data) || isBoundedStringList(data.unlockedDecorations, 15))
+        && (!('topicMasteries' in data) || (data.topicMasteries is map && data.topicMasteries.keys().size() <= 12))
+        && (!('soundEnabled' in data) || data.soundEnabled is bool)
+        && (!('musicEnabled' in data) || data.musicEnabled is bool)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityEvent(data) {
+      return data.keys().hasAll([
+          'uid', 'researcherName', 'avatarId', 'actionLabel',
+          'zoneLabel', 'xpEarned', 'isShared', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'researcherName', 'avatarId', 'actionLabel',
+          'zoneLabel', 'xpEarned', 'isShared', 'createdAt'
+        ])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.researcherName is string && data.researcherName.size() >= 2 && data.researcherName.size() <= 40
+        && data.avatarId is string && isValidAvatar(data.avatarId)
+        && data.actionLabel is string && data.actionLabel.size() >= 2 && data.actionLabel.size() <= 100
+        && data.zoneLabel is string && data.zoneLabel.size() >= 2 && data.zoneLabel.size() <= 60
+        && data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 5000
+        && data.isShared is bool && data.isShared == true
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection 1: Public Non-PII Researcher Roster & Presence ---
+    match /researchers/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (existing().isPublicProfile == true || request.auth.uid == uid);
+      allow list: if isVerified() && existing().isPublicProfile == true;
+
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && isValidResearcher(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastSeen == request.time;
+
+      allow update: if isOwner(uid)
+        && isValidId(uid)
+        && isValidResearcher(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().lastSeen == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastSeen', 'updatedAt', 'currentActivity'])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'researcherName', 'avatarId', 'rankTitle', 'xp', 'level',
+            'knowledgeScore', 'completedCount', 'currentActivity',
+            'isOnline', 'isPublicProfile', 'lastSeen', 'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection 2: Owner-Only Private Save State ---
+    match /users/{uid}/private/{docId} {
+      allow get: if isOwner(uid) && isValidId(uid) && docId == 'state';
+      allow list: if false;
+
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && docId == 'state'
+        && isValidPrivateState(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(uid)
+        && isValidId(uid)
+        && docId == 'state'
+        && isValidPrivateState(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // --- Collection 3: Shared Friends Activity Feed ---
+    match /activities/{activityEventId} {
+      allow get: if isVerified() && isValidId(activityEventId) && existing().isShared == true;
+      allow list: if isVerified() && existing().isShared == true;
+
+      allow create: if isVerified()
+        && isValidId(activityEventId)
+        && isValidActivityEvent(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}

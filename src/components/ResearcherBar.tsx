@@ -3,6 +3,8 @@ import {
   Dna,
   Flame,
   FlaskConical,
+  LogIn,
+  LogOut,
   Microscope,
   Music,
   RotateCcw,
@@ -17,9 +19,12 @@ import { soundFX } from '../utils/audio';
 
 interface ResearcherBarProps {
   player: PlayerState;
+  isSignedIn: boolean;
   onToggleSound: () => void;
   onToggleMusic: () => void;
   onEditProfile: () => void;
+  onSignOut: () => void;
+  onSignIn: () => void;
   onResetProgress: () => void;
 }
 
@@ -32,9 +37,12 @@ function Emblem({ id }: { id: string }) {
 
 export function ResearcherBar({
   player,
+  isSignedIn,
   onToggleSound,
   onToggleMusic,
   onEditProfile,
+  onSignOut,
+  onSignIn,
   onResetProgress,
 }: ResearcherBarProps) {
   const [confirmReset, setConfirmReset] = useState(false);
@@ -67,6 +75,10 @@ export function ResearcherBar({
               <span className="font-semibold text-slate-100">{player.researcherName}</span>
               <span className="text-slate-600" aria-hidden="true">·</span>
               <span className="text-xs font-medium text-cyan-400">{title}</span>
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span className="text-[11px] text-slate-400">
+                {isSignedIn ? 'Cloud Synced' : 'Local Mode'}
+              </span>
             </div>
             <div className="mt-1 flex items-center gap-2">
               <span className="font-mono text-[11px] text-slate-400 tabular-nums">
@@ -82,9 +94,9 @@ export function ResearcherBar({
           </div>
         </div>
 
-        {/* Key Metrics & Audio / Reset Controls */}
-        <div className="flex flex-wrap items-center gap-4 text-xs">
-          <div className="flex items-center gap-4 font-mono tabular-nums text-slate-300">
+        {/* Key Metrics & Audio / Auth / Reset Controls */}
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex items-center gap-3 font-mono tabular-nums text-slate-300">
             <span>
               Knowledge: <strong className="text-lime-400">{knowledgeScore}%</strong>
             </span>
@@ -127,6 +139,33 @@ export function ResearcherBar({
               <Music className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{player.musicEnabled ? 'Ambient On' : 'Ambient Off'}</span>
             </button>
+
+            {isSignedIn ? (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFX.click();
+                  onSignOut();
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-cyan-500/40 hover:text-cyan-300 transition-colors cursor-pointer"
+                title="Sign out"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFX.click();
+                  onSignIn();
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20 transition-colors cursor-pointer"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>Sign In</span>
+              </button>
+            )}
 
             <button
               type="button"

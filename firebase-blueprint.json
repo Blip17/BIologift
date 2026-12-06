@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "ResearcherPublic": {
+      "title": "ResearcherPublic",
+      "description": "Public non-PII researcher roster profile, live online presence, and learning progress summary visible to authenticated classmates.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the researcher.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "researcherName": {
+          "type": "string",
+          "description": "Display name chosen by the student.",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "avatarId": {
+          "type": "string",
+          "description": "Selected laboratory emblem identifier.",
+          "enum": ["dna", "microscope", "sprout", "flask"]
+        },
+        "rankTitle": {
+          "type": "string",
+          "description": "Current researcher rank title.",
+          "maxLength": 40
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total experience points earned."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Current researcher level."
+        },
+        "knowledgeScore": {
+          "type": "integer",
+          "description": "Overall mastery score (0-100)."
+        },
+        "completedCount": {
+          "type": "integer",
+          "description": "Count of completed laboratory activities."
+        },
+        "currentActivity": {
+          "type": "string",
+          "description": "Brief description of what the researcher is currently studying.",
+          "maxLength": 80
+        },
+        "isOnline": {
+          "type": "boolean",
+          "description": "Indicates whether the researcher has an active session."
+        },
+        "isPublicProfile": {
+          "type": "boolean",
+          "description": "Explicit opt-in flag allowing authenticated peers to view presence."
+        },
+        "lastSeen": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest heartbeat or activity."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the researcher profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "researcherName",
+        "avatarId",
+        "rankTitle",
+        "xp",
+        "level",
+        "knowledgeScore",
+        "completedCount",
+        "currentActivity",
+        "isOnline",
+        "isPublicProfile",
+        "lastSeen",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateState": {
+      "title": "UserPrivateState",
+      "description": "Private full gameplay save state owned exclusively by the authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "researcherName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "avatarId": {
+          "type": "string",
+          "enum": ["dna", "microscope", "sprout", "flask"]
+        },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "coins": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "lastActiveDay": { "type": "string", "maxLength": 16 },
+        "activeTheme": { "type": "string", "enum": ["obsidian", "aurora", "emerald"] },
+        "unlockedZones": { "type": "array" },
+        "completedActivities": { "type": "array" },
+        "bossesDefeated": { "type": "array" },
+        "achievements": { "type": "array" },
+        "unlockedThemes": { "type": "array" },
+        "unlockedDecorations": { "type": "array" },
+        "topicMasteries": { "type": "object" },
+        "soundEnabled": { "type": "boolean" },
+        "musicEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "researcherName",
+        "avatarId",
+        "xp",
+        "level",
+        "coins",
+        "streak",
+        "lastActiveDay",
+        "activeTheme",
+        "updatedAt"
+      ]
+    },
+    "ActivityEvent": {
+      "title": "ActivityEvent",
+      "description": "Shared classroom activity log event emitted when a student finishes a lab, boss, or exam.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "researcherName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "avatarId": {
+          "type": "string",
+          "enum": ["dna", "microscope", "sprout", "flask"]
+        },
+        "actionLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "zoneLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "xpEarned": {
+          "type": "integer"
+        },
+        "isShared": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "researcherName",
+        "avatarId",
+        "actionLabel",
+        "zoneLabel",
+        "xpEarned",
+        "isShared",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/researchers/{uid}": {
+      "schema": { "$ref": "#/entities/ResearcherPublic" },
+      "description": "Public non-PII researcher roster, online status, and progress summary."
+    },
+    "/users/{uid}/private/state": {
+      "schema": { "$ref": "#/entities/UserPrivateState" },
+      "description": "Owner-only full player progression and mastery state."
+    },
+    "/activities/{activityEventId}": {
+      "schema": { "$ref": "#/entities/ActivityEvent" },
+      "description": "Shared live feed of student learning milestones."
+    }
+  }
+}
