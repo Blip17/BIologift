@@ -123,6 +123,10 @@
         "topicMasteries": { "type": "object" },
         "soundEnabled": { "type": "boolean" },
         "musicEnabled": { "type": "boolean" },
+        "ipaState": {
+          "type": "object",
+          "description": "Independent IPA Kelas IX progress state stored separately from Biology."
+        },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [

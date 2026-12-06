@@ -1,7 +1,69 @@
 import { ConfidenceLevel, MistakeRecord, PlayerState, TopicKey, TopicPerformance, ZoneId } from '../types/game';
+import { IpaModuleId, IpaProgressState, IpaTopicKey } from '../types/ipa';
 import { calculateLevelFromXp } from '../data/achievements';
 
 const STORAGE_KEY = 'biology_overdrive_state_v1';
+
+const IPA_TOPIC_KEYS: IpaTopicKey[] = [
+  'resistance',
+  'energy_vit',
+  'energy_resistor',
+  'power_wt',
+  'power_v2r',
+  'appliance_iron',
+  'atom_mol_ion',
+  'ion_protons_electrons',
+  'isotop_isobar_isoton',
+  'addictive_psychotropic',
+];
+
+export function createInitialIpaModuleStats(): Record<IpaTopicKey, TopicPerformance> {
+  const stats = {} as Record<IpaTopicKey, TopicPerformance>;
+  for (const k of IPA_TOPIC_KEYS) {
+    stats[k] = {
+      attempts: 0,
+      correct: 0,
+      confidentCorrect: 0,
+      luckyGuesses: 0,
+      overconfidentErrors: 0,
+      mastery: 0,
+      lastPracticed: 0,
+    };
+  }
+  return stats;
+}
+
+export function createDefaultIpaProgress(): IpaProgressState {
+  return {
+    ipaXp: 0,
+    ipaLevel: 1,
+    ipaCoins: 50,
+    unlockedModules: [1, 2],
+    completedActivities: [],
+    bossesDefeated: [],
+    achievements: [],
+    moduleStats: createInitialIpaModuleStats(),
+    examHistory: [],
+  };
+}
+
+export function normalizeIpaProgress(raw?: Partial<IpaProgressState> | null): IpaProgressState {
+  const defaults = createDefaultIpaProgress();
+  if (!raw) return defaults;
+  return {
+    ...defaults,
+    ...raw,
+    unlockedModules: raw.unlockedModules?.length ? raw.unlockedModules : defaults.unlockedModules,
+    completedActivities: raw.completedActivities || [],
+    bossesDefeated: raw.bossesDefeated || [],
+    achievements: raw.achievements || [],
+    moduleStats: {
+      ...defaults.moduleStats,
+      ...(raw.moduleStats || {}),
+    },
+    examHistory: raw.examHistory || [],
+  };
+}
 
 function createInitialTopicStats(): Record<TopicKey, TopicPerformance> {
   const keys: TopicKey[] = [
@@ -57,6 +119,7 @@ export function createDefaultPlayerState(): PlayerState {
     examHistory: [],
     soundEnabled: true,
     musicEnabled: false,
+    ipa: createDefaultIpaProgress(),
   };
 }
 
@@ -81,6 +144,7 @@ export function loadPlayerState(): PlayerState {
       unlockedDecorations: parsed.unlockedDecorations || [],
       mistakeQueue: parsed.mistakeQueue || [],
       examHistory: parsed.examHistory || [],
+      ipa: normalizeIpaProgress(parsed.ipa),
     };
 
     // Update daily streak
@@ -187,8 +251,57 @@ export function applyTopicOutcome(
   };
 }
 
+export function applyIpaTopicOutcome(
+  prevIpa: IpaProgressState,
+  topic: IpaTopicKey,
+  isCorrect: boolean,
+  confidence: ConfidenceLevel = 'confident'
+): IpaProgressState {
+  const existing = prevIpa.moduleStats[topic] || {
+    attempts: 0,
+    correct: 0,
+    confidentCorrect: 0,
+    luckyGuesses: 0,
+    overconfidentErrors: 0,
+    mastery: 0,
+    lastPracticed: 0,
+  };
+
+  const delta = isCorrect
+    ? confidence === 'confident'
+      ? 20
+      : confidence === 'unsure'
+      ? 12
+      : 6
+    : confidence === 'confident'
+    ? -8
+    : -4;
+
+  return {
+    ...prevIpa,
+    moduleStats: {
+      ...prevIpa.moduleStats,
+      [topic]: {
+        attempts: existing.attempts + 1,
+        correct: existing.correct + (isCorrect ? 1 : 0),
+        confidentCorrect: existing.confidentCorrect + (isCorrect && confidence === 'confident' ? 1 : 0),
+        luckyGuesses: existing.luckyGuesses + (isCorrect && confidence === 'guessing' ? 1 : 0),
+        overconfidentErrors: existing.overconfidentErrors + (!isCorrect && confidence === 'confident' ? 1 : 0),
+        mastery: Math.max(0, Math.min(100, existing.mastery + delta)),
+        lastPracticed: Date.now(),
+      },
+    },
+  };
+}
+
 export function computeOverallKnowledgeScore(state: PlayerState): number {
   const values = Object.values(state.topicStats).map((t) => t.mastery);
+  if (values.length === 0) return 0;
+  return Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+}
+
+export function computeIpaKnowledgeScore(ipa: IpaProgressState): number {
+  const values = Object.values(ipa.moduleStats).map((t) => t.mastery);
   if (values.length === 0) return 0;
   return Math.round(values.reduce((a, b) => a + b, 0) / values.length);
 }
@@ -196,6 +309,11 @@ export function computeOverallKnowledgeScore(state: PlayerState): number {
 export function computeExperimentMastery(state: PlayerState): number {
   const totalActivities = 26; // Total distinct activities across 8 zones
   return Math.min(100, Math.round((state.completedActivities.length / totalActivities) * 100));
+}
+
+export function computeIpaLabMastery(ipa: IpaProgressState): number {
+  const totalActivities = 30; // 3 activities per module across 10 modules
+  return Math.min(100, Math.round((ipa.completedActivities.length / totalActivities) * 100));
 }
 
 export function awardXpAndUnlockZones(
@@ -226,6 +344,39 @@ export function awardXpAndUnlockZones(
       level: nextLevel,
       coins: state.coins + coinDelta,
       unlockedZones: Array.from(unlocked).sort((a, b) => a - b),
+    },
+  };
+}
+
+export function awardIpaXpAndUnlockModules(
+  ipa: IpaProgressState,
+  xpDelta: number,
+  coinDelta: number
+): { next: IpaProgressState; leveledUp: boolean } {
+  const nextXp = ipa.ipaXp + xpDelta;
+  const nextLevel = calculateLevelFromXp(nextXp);
+  const leveledUp = nextLevel > ipa.ipaLevel;
+
+  const unlocked = new Set<IpaModuleId>(ipa.unlockedModules);
+  unlocked.add(1);
+  unlocked.add(2);
+  if (nextXp >= 60 || ipa.completedActivities.some((a) => a.startsWith('m2_'))) unlocked.add(3);
+  if (nextXp >= 110 || ipa.completedActivities.some((a) => a.startsWith('m3_'))) unlocked.add(4);
+  if (nextXp >= 160 || ipa.completedActivities.some((a) => a.startsWith('m4_'))) unlocked.add(5);
+  if (nextXp >= 210 || ipa.completedActivities.some((a) => a.startsWith('m5_'))) unlocked.add(6);
+  if (nextXp >= 260 || ipa.completedActivities.some((a) => a.startsWith('m6_'))) unlocked.add(7);
+  if (nextXp >= 310 || ipa.completedActivities.some((a) => a.startsWith('m7_'))) unlocked.add(8);
+  if (nextXp >= 360 || ipa.completedActivities.some((a) => a.startsWith('m8_'))) unlocked.add(9);
+  if (nextXp >= 420 || ipa.completedActivities.some((a) => a.startsWith('m9_'))) unlocked.add(10);
+
+  return {
+    leveledUp,
+    next: {
+      ...ipa,
+      ipaXp: nextXp,
+      ipaLevel: nextLevel,
+      ipaCoins: ipa.ipaCoins + coinDelta,
+      unlockedModules: Array.from(unlocked).sort((a, b) => a - b),
     },
   };
 }

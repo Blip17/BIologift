@@ -1,5 +1,15 @@
 import { useState } from 'react';
-import { ArrowRight, Dna, LogIn, ShieldCheck, Users } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Dna,
+  ExternalLink,
+  LogIn,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { soundFX } from '../utils/audio';
 
 interface LoginPageProps {
@@ -16,6 +26,23 @@ export function LoginPage({
   authError,
 }: LoginPageProps) {
   const [submitting, setSubmitting] = useState(false);
+  const [copiedDomain, setCopiedDomain] = useState(false);
+
+  const isUnauthorizedDomain = authError.includes('auth/unauthorized-domain');
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+
+  const handleCopyDomain = async () => {
+    if (!currentHost) return;
+    try {
+      await navigator.clipboard.writeText(currentHost);
+      soundFX.click();
+      setCopiedDomain(true);
+      window.setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Clipboard API unavailable in restricted iframe
+    }
+  };
 
   const handleLoginClick = async () => {
     soundFX.click();
@@ -60,10 +87,54 @@ export function LoginPage({
           </div>
 
           <div className="mt-8 space-y-3 border-t border-slate-800 pt-6">
-            {authError && (
-              <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-                {authError}
-              </p>
+            {authError && isUnauthorizedDomain ? (
+              <div className="space-y-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-100">
+                <p className="font-semibold text-rose-200">
+                  Domain not authorized in Firebase Authentication
+                </p>
+                <p className="leading-relaxed text-rose-200/90">
+                  Add this host to Firebase Console → Authentication → Settings → Authorized domains, then click Sign In again:
+                </p>
+                {currentHost && (
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-rose-400/30 bg-[#070B14]/80 px-2.5 py-2">
+                    <code className="truncate font-mono text-[11px] text-cyan-300">
+                      {currentHost}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyDomain}
+                      className="inline-flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700 cursor-pointer"
+                    >
+                      {copiedDomain ? (
+                        <>
+                          <Check className="h-3 w-3 text-lime-400" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+                <a
+                  href={firebaseAuthSettingsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-medium text-cyan-300 underline underline-offset-2 hover:text-cyan-200"
+                >
+                  Open Firebase Authorized Domains
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            ) : (
+              authError && (
+                <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+                  {authError}
+                </p>
+              )
             )}
 
             <button

@@ -1,3 +1,7 @@
+import { IpaProgressState } from './ipa';
+
+export type DepartmentId = 'biology' | 'ipa';
+
 export type ZoneId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export type AppView =
@@ -10,7 +14,13 @@ export type AppView =
   | 'adaptive'
   | 'friends'
   | 'achievements'
-  | 'exam';
+  | 'exam'
+  | 'ipa_hq'
+  | 'ipa_module'
+  | 'ipa_formulas'
+  | 'ipa_modes'
+  | 'ipa_mastery'
+  | 'ipa_exam';
 
 export type GameModeId =
   | 'escape_room'
@@ -86,6 +96,7 @@ export interface PlayerState {
   examHistory: ExamResultSummary[];
   soundEnabled: boolean;
   musicEnabled: boolean;
+  ipa?: IpaProgressState;
 }
 
 export interface ExamResultSummary {

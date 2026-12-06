@@ -15,7 +15,8 @@ import {
 import { getTitleForLevel } from '../data/achievements';
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import { LabThemeId, PlayerState, TopicKey, ZoneId } from '../types/game';
-import { computeOverallKnowledgeScore } from '../utils/storage';
+import { IpaModuleId, IpaTopicKey } from '../types/ipa';
+import { computeOverallKnowledgeScore, normalizeIpaProgress } from '../utils/storage';
 
 export interface ResearcherPublicRecord {
   uid: string;
@@ -78,6 +79,43 @@ export async function loadPrivateUserState(uid: string): Promise<Partial<PlayerS
     const snap = await getDoc(doc(db, 'users', uid, 'private', 'state'));
     if (!snap.exists()) return null;
     const data = snap.data();
+    const rawIpa =
+      data.ipaState && typeof data.ipaState === 'object'
+        ? (data.ipaState as Record<string, unknown>)
+        : null;
+
+    const hydratedIpa = rawIpa
+      ? normalizeIpaProgress({
+          ipaXp: typeof rawIpa.ipaXp === 'number' ? rawIpa.ipaXp : 0,
+          ipaLevel: typeof rawIpa.ipaLevel === 'number' ? rawIpa.ipaLevel : 1,
+          ipaCoins: typeof rawIpa.ipaCoins === 'number' ? rawIpa.ipaCoins : 50,
+          unlockedModules: Array.isArray(rawIpa.unlockedModules)
+            ? (rawIpa.unlockedModules as IpaModuleId[])
+            : [1, 2],
+          completedActivities: Array.isArray(rawIpa.completedActivities)
+            ? (rawIpa.completedActivities as string[])
+            : [],
+          bossesDefeated: Array.isArray(rawIpa.bossesDefeated)
+            ? (rawIpa.bossesDefeated as string[])
+            : [],
+          achievements: Array.isArray(rawIpa.achievements)
+            ? (rawIpa.achievements as string[])
+            : [],
+        })
+      : undefined;
+
+    if (hydratedIpa && rawIpa?.moduleMasteries && typeof rawIpa.moduleMasteries === 'object') {
+      const masteries = rawIpa.moduleMasteries as Record<string, unknown>;
+      (Object.keys(hydratedIpa.moduleStats) as IpaTopicKey[]).forEach((k) => {
+        if (typeof masteries[k] === 'number') {
+          hydratedIpa.moduleStats[k] = {
+            ...hydratedIpa.moduleStats[k],
+            mastery: Math.max(0, Math.min(100, Math.round(masteries[k] as number))),
+          };
+        }
+      });
+    }
+
     const out: Partial<PlayerState> = {
       researcherName: typeof data.researcherName === 'string' ? data.researcherName : undefined,
       avatarId: typeof data.avatarId === 'string' ? data.avatarId : undefined,
@@ -107,6 +145,7 @@ export async function loadPrivateUserState(uid: string): Promise<Partial<PlayerS
         : undefined,
       soundEnabled: typeof data.soundEnabled === 'boolean' ? data.soundEnabled : undefined,
       musicEnabled: typeof data.musicEnabled === 'boolean' ? data.musicEnabled : undefined,
+      ipa: hydratedIpa,
       introCompleted: true,
       profileCompleted: true,
     };
@@ -121,6 +160,12 @@ export async function syncPrivateUserState(uid: string, player: PlayerState): Pr
   const topicMasteries: Record<string, number> = {};
   (Object.keys(player.topicStats) as TopicKey[]).forEach((k) => {
     topicMasteries[k] = Math.max(0, Math.min(100, Math.round(player.topicStats[k]?.mastery ?? 0)));
+  });
+
+  const ipa = normalizeIpaProgress(player.ipa);
+  const moduleMasteries: Record<string, number> = {};
+  (Object.keys(ipa.moduleStats) as IpaTopicKey[]).forEach((k) => {
+    moduleMasteries[k] = Math.max(0, Math.min(100, Math.round(ipa.moduleStats[k]?.mastery ?? 0)));
   });
 
   const payload = {
@@ -142,6 +187,16 @@ export async function syncPrivateUserState(uid: string, player: PlayerState): Pr
     topicMasteries,
     soundEnabled: Boolean(player.soundEnabled),
     musicEnabled: Boolean(player.musicEnabled),
+    ipaState: {
+      ipaXp: Math.max(0, Math.min(1000000, Math.round(ipa.ipaXp))),
+      ipaLevel: Math.max(1, Math.min(200, Math.round(ipa.ipaLevel))),
+      ipaCoins: Math.max(0, Math.min(1000000, Math.round(ipa.ipaCoins))),
+      unlockedModules: ipa.unlockedModules.slice(0, 10),
+      completedActivities: ipa.completedActivities.slice(0, 60),
+      bossesDefeated: ipa.bossesDefeated.slice(0, 15),
+      achievements: ipa.achievements.slice(0, 20),
+      moduleMasteries,
+    },
     updatedAt: serverTimestamp(),
   };
 

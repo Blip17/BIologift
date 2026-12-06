@@ -47,6 +47,26 @@ service cloud.firestore {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is int);
     }
 
+    function isValidIpaState(ipa) {
+      return ipa is map
+        && ipa.keys().hasAll([
+          'ipaXp', 'ipaLevel', 'ipaCoins', 'unlockedModules',
+          'completedActivities', 'bossesDefeated', 'achievements', 'moduleMasteries'
+        ])
+        && ipa.keys().hasOnly([
+          'ipaXp', 'ipaLevel', 'ipaCoins', 'unlockedModules',
+          'completedActivities', 'bossesDefeated', 'achievements', 'moduleMasteries'
+        ])
+        && ipa.ipaXp is int && ipa.ipaXp >= 0 && ipa.ipaXp <= 1000000
+        && ipa.ipaLevel is int && ipa.ipaLevel >= 1 && ipa.ipaLevel <= 200
+        && ipa.ipaCoins is int && ipa.ipaCoins >= 0 && ipa.ipaCoins <= 1000000
+        && isBoundedIntList(ipa.unlockedModules, 10)
+        && isBoundedStringList(ipa.completedActivities, 60)
+        && isBoundedStringList(ipa.bossesDefeated, 15)
+        && isBoundedStringList(ipa.achievements, 20)
+        && ipa.moduleMasteries is map && ipa.moduleMasteries.keys().size() <= 12;
+    }
+
     // --- Validation Blueprints (Anti-Update-Gap) ---
     function isValidResearcher(data) {
       return data.keys().hasAll([
@@ -87,7 +107,7 @@ service cloud.firestore {
           'coins', 'streak', 'lastActiveDay', 'activeTheme',
           'unlockedZones', 'completedActivities', 'bossesDefeated',
           'achievements', 'unlockedThemes', 'unlockedDecorations',
-          'topicMasteries', 'soundEnabled', 'musicEnabled', 'updatedAt'
+          'topicMasteries', 'soundEnabled', 'musicEnabled', 'ipaState', 'updatedAt'
         ])
         && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
         && data.researcherName is string && data.researcherName.size() >= 2 && data.researcherName.size() <= 40
@@ -107,6 +127,7 @@ service cloud.firestore {
         && (!('topicMasteries' in data) || (data.topicMasteries is map && data.topicMasteries.keys().size() <= 12))
         && (!('soundEnabled' in data) || data.soundEnabled is bool)
         && (!('musicEnabled' in data) || data.musicEnabled is bool)
+        && (!('ipaState' in data) || isValidIpaState(data.ipaState))
         && data.updatedAt is timestamp;
     }
 

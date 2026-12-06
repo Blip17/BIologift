@@ -15,18 +15,24 @@ import {
 import {
   AppView,
   ConfidenceLevel,
+  DepartmentId,
   ExamResultSummary,
   LabThemeId,
   PlayerState,
   TopicKey,
   ZoneId,
 } from './types/game';
+import { IpaExamResultSummary, IpaModuleId, IpaTopicKey } from './types/ipa';
+import { IPA_ACHIEVEMENTS, IPA_MODULES } from './data/ipaCurriculum';
 import { soundFX } from './utils/audio';
 import {
+  applyIpaTopicOutcome,
   applyTopicOutcome,
+  awardIpaXpAndUnlockModules,
   awardXpAndUnlockZones,
   clearPlayerState,
   loadPlayerState,
+  normalizeIpaProgress,
   savePlayerState,
 } from './utils/storage';
 import { ParticleBackground } from './components/ParticleBackground';
@@ -49,6 +55,12 @@ import { AdaptiveTrainer } from './components/AdaptiveTrainer';
 import { FriendsDashboard } from './components/FriendsDashboard';
 import { AchievementsView } from './components/AchievementsView';
 import { FinalExam } from './components/FinalExam';
+import { IpaHeadquarters } from './components/ipa/IpaHeadquarters';
+import { IpaModuleLab } from './components/ipa/IpaModuleLab';
+import { IpaFormulaWorkshop } from './components/ipa/IpaFormulaWorkshop';
+import { IpaGameModes } from './components/ipa/IpaGameModes';
+import { IpaMasteryView } from './components/ipa/IpaMasteryView';
+import { IpaFinalExam } from './components/ipa/IpaFinalExam';
 
 interface ToastBanner {
   id: number;
@@ -67,12 +79,23 @@ export default function App() {
     if (!initial.profileCompleted) return 'profile';
     return 'hq';
   });
+  const [department, setDepartment] = useState<DepartmentId>('biology');
   const [activeZone, setActiveZone] = useState<ZoneId>(1);
+  const [activeIpaModule, setActiveIpaModule] = useState<IpaModuleId>(1);
   const [toast, setToast] = useState<ToastBanner | null>(null);
 
   const cloudLoadedUidRef = useRef<string | null>(null);
 
   const currentActivityLabel = useMemo(() => {
+    if (view === 'ipa_module') {
+      const m = IPA_MODULES.find((item) => item.id === activeIpaModule);
+      return m ? `In IPA ${m.code}: ${m.title}` : `In IPA Module ${activeIpaModule}`;
+    }
+    if (view === 'ipa_hq') return 'In IPA Kelas IX Headquarters';
+    if (view === 'ipa_formulas') return 'In IPA Formula Workshop';
+    if (view === 'ipa_modes') return 'Playing IPA Game Modes';
+    if (view === 'ipa_mastery') return 'Checking IPA Mastery';
+    if (view === 'ipa_exam') return 'Taking IPA 10-Section Final Exam';
     if (view === 'zone') {
       const z = ZONES.find((item) => item.id === activeZone);
       return z ? `In ${z.code}: ${z.title}` : `In Zone ${activeZone}`;
@@ -83,7 +106,7 @@ export default function App() {
     if (view === 'friends') return 'Viewing Friends Dashboard';
     if (view === 'achievements') return 'Inspecting Collection & Upgrades';
     return 'In Research Headquarters';
-  }, [view, activeZone]);
+  }, [view, activeZone, activeIpaModule]);
 
   useEffect(() => {
     savePlayerState(player);
@@ -112,15 +135,26 @@ export default function App() {
             const googleName = (user.displayName || '').trim().slice(0, 32);
             let merged = { ...local };
             if (cloudState) {
-              // Keep whichever state has higher XP or merge cloud settings
+              // Keep whichever state has higher XP per department independently
               const cloudXp = cloudState.xp ?? 0;
+              const localIpa = normalizeIpaProgress(local.ipa);
+              const cloudIpa = cloudState.ipa ? normalizeIpaProgress(cloudState.ipa) : null;
+              const mergedIpa =
+                cloudIpa && cloudIpa.ipaXp >= localIpa.ipaXp ? cloudIpa : localIpa;
+
               if (cloudXp >= local.xp) {
                 merged = {
                   ...local,
                   ...cloudState,
+                  ipa: mergedIpa,
                   researcherName: cloudState.researcherName || local.researcherName,
                   introCompleted: true,
                   profileCompleted: true,
+                };
+              } else {
+                merged = {
+                  ...local,
+                  ipa: mergedIpa,
                 };
               }
             } else if (merged.researcherName === 'Researcher' && googleName.length >= 2) {
@@ -225,11 +259,23 @@ export default function App() {
         soundFX.success();
         setView('hq');
       }
-    } catch (err) {
+    } catch (err: unknown) {
       soundFX.error();
-      setAuthError(
-        err instanceof Error ? err.message : 'Google Sign-In failed. Please try again.'
-      );
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user') {
+        setAuthError('Sign-in popup was closed before completing login. Please try again.');
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError(
+          'Your browser blocked the Google Sign-In popup. Please allow popups for this site and try again.'
+        );
+      } else {
+        setAuthError(
+          err instanceof Error ? err.message : 'Google Sign-In failed. Please try again.'
+        );
+      }
     }
   };
 
@@ -476,9 +522,177 @@ export default function App() {
   );
 
   const enterZone = (z: ZoneId) => {
+    setDepartment('biology');
     setActiveZone(z);
     setView('zone');
   };
+
+  const enterIpaModule = (m: IpaModuleId) => {
+    setDepartment('ipa');
+    setActiveIpaModule(m);
+    setView('ipa_module');
+  };
+
+  const handleSwitchDepartment = (dept: DepartmentId) => {
+    setDepartment(dept);
+    setView(dept === 'ipa' ? 'ipa_hq' : 'hq');
+  };
+
+  const handleAwardIpaRewards = useCallback(
+    (xp: number, coins: number, achievementId?: string) => {
+      setPlayer((prev) => {
+        const ipa = normalizeIpaProgress(prev.ipa);
+        let totalXp = xp;
+        let totalCoins = coins;
+        const nextAchievements = [...ipa.achievements];
+
+        if (achievementId && !nextAchievements.includes(achievementId)) {
+          nextAchievements.push(achievementId);
+          const def = IPA_ACHIEVEMENTS.find((a) => a.id === achievementId);
+          if (def) {
+            totalXp += def.xpReward;
+            totalCoins += def.coinReward;
+            showToast(
+              `Lencana IPA Terbuka: ${def.title}`,
+              `+${def.xpReward} IPA XP · +${def.coinReward} Coins`
+            );
+          }
+        }
+
+        const { next, leveledUp } = awardIpaXpAndUnlockModules(
+          { ...ipa, achievements: nextAchievements },
+          totalXp,
+          totalCoins
+        );
+
+        if (leveledUp) {
+          soundFX.levelUp();
+          showToast(`Level IPA ${next.ipaLevel} Tercapai!`, 'Modul riset IPA berikutnya terbuka.');
+        }
+
+        return { ...prev, ipa: next };
+      });
+    },
+    [showToast]
+  );
+
+  const handleCompleteIpaActivity = useCallback(
+    (activityId: string, xp: number, coins: number, achievementId?: string) => {
+      setPlayer((prev) => {
+        const ipa = normalizeIpaProgress(prev.ipa);
+        const alreadyDone = ipa.completedActivities.includes(activityId);
+        const nextActivities = alreadyDone
+          ? ipa.completedActivities
+          : [...ipa.completedActivities, activityId];
+
+        const rewardXp = alreadyDone ? Math.round(xp * 0.2) : xp;
+        const rewardCoins = alreadyDone ? Math.round(coins * 0.2) : coins;
+        const nextAchievements = [...ipa.achievements];
+        let bonusXp = 0;
+        let bonusCoins = 0;
+
+        if (achievementId && !nextAchievements.includes(achievementId)) {
+          nextAchievements.push(achievementId);
+          const def = IPA_ACHIEVEMENTS.find((a) => a.id === achievementId);
+          if (def) {
+            bonusXp = def.xpReward;
+            bonusCoins = def.coinReward;
+            showToast(
+              `Lencana IPA: ${def.title}`,
+              `+${def.xpReward} IPA XP · +${def.coinReward} Coins`
+            );
+          }
+        } else if (!alreadyDone) {
+          showToast('Misi Lab IPA Selesai', `+${rewardXp} IPA XP · +${rewardCoins} Coins`);
+        }
+
+        const { next, leveledUp } = awardIpaXpAndUnlockModules(
+          {
+            ...ipa,
+            completedActivities: nextActivities,
+            achievements: nextAchievements,
+          },
+          rewardXp + bonusXp,
+          rewardCoins + bonusCoins
+        );
+        if (leveledUp) {
+          soundFX.levelUp();
+          showToast(`Level IPA ${next.ipaLevel} Tercapai!`, 'Akses modul IPA diperluas.');
+        }
+        return { ...prev, ipa: next };
+      });
+
+      postSharedMilestone(`Completed IPA activity (${activityId})`, 'IPA Kelas IX', xp);
+    },
+    [showToast, postSharedMilestone]
+  );
+
+  const handleRecordIpaTopic = useCallback(
+    (topic: IpaTopicKey, correct: boolean, confidence: ConfidenceLevel = 'confident') => {
+      setPlayer((prev) => ({
+        ...prev,
+        ipa: applyIpaTopicOutcome(normalizeIpaProgress(prev.ipa), topic, correct, confidence),
+      }));
+    },
+    []
+  );
+
+  const handleDefeatIpaBoss = useCallback(
+    (bossId: string, xp: number, coins: number) => {
+      setPlayer((prev) => {
+        const ipa = normalizeIpaProgress(prev.ipa);
+        const nextBosses = ipa.bossesDefeated.includes(bossId)
+          ? ipa.bossesDefeated
+          : [...ipa.bossesDefeated, bossId];
+        const { next } = awardIpaXpAndUnlockModules(
+          { ...ipa, bossesDefeated: nextBosses },
+          xp,
+          coins
+        );
+        showToast('Boss IPA Dikalahkan!', `+${xp} IPA XP · +${coins} Coins`);
+        return { ...prev, ipa: next };
+      });
+      postSharedMilestone(`Defeated IPA Boss (${bossId})`, 'IPA Kelas IX Arena', xp);
+    },
+    [showToast, postSharedMilestone]
+  );
+
+  const handleIpaExamCompleted = useCallback(
+    (summary: IpaExamResultSummary) => {
+      const bonusXp = summary.totalScore * 6 + (summary.percentage >= 85 ? 150 : 0);
+      setPlayer((prev) => {
+        const ipa = normalizeIpaProgress(prev.ipa);
+        const nextAchievements = [...ipa.achievements];
+        let achXp = 0;
+        let achCoins = 0;
+        if (summary.percentage >= 85 && !nextAchievements.includes('ipa_exam_ace')) {
+          nextAchievements.push('ipa_exam_ace');
+          achXp = 150;
+          achCoins = 90;
+        }
+        const totalXp = summary.totalScore * 6 + achXp;
+        const totalCoins = summary.totalScore * 2 + achCoins;
+        const { next } = awardIpaXpAndUnlockModules(
+          {
+            ...ipa,
+            examHistory: [summary, ...ipa.examHistory.slice(0, 9)],
+            achievements: nextAchievements,
+          },
+          totalXp,
+          totalCoins
+        );
+        showToast(`Ujian IPA Dinilai: ${summary.percentage}%`, `+${totalXp} IPA XP`);
+        return { ...prev, ipa: next };
+      });
+
+      postSharedMilestone(
+        `Scored ${summary.percentage}% on 10-Section IPA Exam`,
+        'IPA Kelas IX Exam',
+        bonusXp
+      );
+    },
+    [showToast, postSharedMilestone]
+  );
 
   const canAccessFacility = player.profileCompleted;
   const themeClass = `theme-${player.activeTheme}`;
@@ -490,6 +704,7 @@ export default function App() {
 
       <div className="relative z-10 flex min-h-screen flex-col">
         <TopNav
+          department={department}
           currentView={view}
           onNavigate={setView}
           canAccessFacility={canAccessFacility}
@@ -501,6 +716,8 @@ export default function App() {
           view !== 'login' && (
             <ResearcherBar
               player={player}
+              department={department}
+              onSwitchDepartment={handleSwitchDepartment}
               isSignedIn={Boolean(firebaseUser)}
               onToggleSound={() =>
                 setPlayer((p) => ({ ...p, soundEnabled: !p.soundEnabled }))
@@ -514,6 +731,7 @@ export default function App() {
               onResetProgress={() => {
                 const fresh = clearPlayerState();
                 setPlayer(fresh);
+                setDepartment('biology');
                 setView(firebaseUser ? 'profile' : 'login');
                 showToast('Progress Reset', 'Facility reset to fresh researcher state.');
               }}
@@ -691,11 +909,56 @@ export default function App() {
               onNavigateZone={enterZone}
             />
           )}
+
+          {view === 'ipa_hq' && (
+            <IpaHeadquarters
+              player={player}
+              onEnterModule={enterIpaModule}
+              onNavigate={setView}
+            />
+          )}
+
+          {view === 'ipa_module' && (
+            <IpaModuleLab
+              moduleId={activeIpaModule}
+              completedActivities={normalizeIpaProgress(player.ipa).completedActivities}
+              onCompleteActivity={handleCompleteIpaActivity}
+              onRecordTopic={handleRecordIpaTopic}
+              onBackToHQ={() => setView('ipa_hq')}
+              onSelectModule={enterIpaModule}
+            />
+          )}
+
+          {view === 'ipa_formulas' && (
+            <IpaFormulaWorkshop
+              completedActivities={normalizeIpaProgress(player.ipa).completedActivities}
+              onAwardFormulaXp={handleCompleteIpaActivity}
+            />
+          )}
+
+          {view === 'ipa_modes' && (
+            <IpaGameModes
+              onAwardXp={handleAwardIpaRewards}
+              onDefeatBoss={handleDefeatIpaBoss}
+              onRecordTopic={(topic, ok) => handleRecordIpaTopic(topic, ok, 'confident')}
+            />
+          )}
+
+          {view === 'ipa_mastery' && <IpaMasteryView player={player} />}
+
+          {view === 'ipa_exam' && (
+            <IpaFinalExam
+              onExamCompleted={handleIpaExamCompleted}
+              onNavigateModule={enterIpaModule}
+            />
+          )}
         </main>
 
         {/* Quiet Footer */}
         <footer className="border-t border-slate-800/70 bg-[#070B14]/90 px-4 py-4 text-center text-xs text-slate-500">
-          Biology Overdrive · Persiapan UAS Biologi Kelas 9 Semester 1 (2026/2027)
+          {department === 'ipa'
+            ? 'Biology Overdrive · Departemen IPA Kelas IX (Kelistrikan, Struktur Atom & Zat)'
+            : 'Biology Overdrive · Persiapan UAS Biologi Kelas 9 Semester 1 (2026/2027)'}
         </footer>
       </div>
 

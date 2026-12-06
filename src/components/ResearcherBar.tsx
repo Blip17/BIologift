@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Atom,
   Dna,
   Flame,
   FlaskConical,
@@ -13,12 +14,18 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { getTitleForLevel, getXpForLevel } from '../data/achievements';
-import { PlayerState } from '../types/game';
-import { computeOverallKnowledgeScore } from '../utils/storage';
+import { DepartmentId, PlayerState } from '../types/game';
+import {
+  computeIpaKnowledgeScore,
+  computeOverallKnowledgeScore,
+  normalizeIpaProgress,
+} from '../utils/storage';
 import { soundFX } from '../utils/audio';
 
 interface ResearcherBarProps {
   player: PlayerState;
+  department: DepartmentId;
+  onSwitchDepartment: (dept: DepartmentId) => void;
   isSignedIn: boolean;
   onToggleSound: () => void;
   onToggleMusic: () => void;
@@ -37,6 +44,8 @@ function Emblem({ id }: { id: string }) {
 
 export function ResearcherBar({
   player,
+  department,
+  onSwitchDepartment,
   isSignedIn,
   onToggleSound,
   onToggleMusic,
@@ -47,12 +56,17 @@ export function ResearcherBar({
 }: ResearcherBarProps) {
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const title = getTitleForLevel(player.level);
-  const knowledgeScore = computeOverallKnowledgeScore(player);
-  const currentFloor = getXpForLevel(player.level);
-  const nextFloor = getXpForLevel(player.level + 1);
+  const ipa = normalizeIpaProgress(player.ipa);
+  const activeLevel = department === 'ipa' ? ipa.ipaLevel : player.level;
+  const activeXp = department === 'ipa' ? ipa.ipaXp : player.xp;
+  const activeCoins = department === 'ipa' ? ipa.ipaCoins : player.coins;
+  const title = getTitleForLevel(activeLevel);
+  const knowledgeScore =
+    department === 'ipa' ? computeIpaKnowledgeScore(ipa) : computeOverallKnowledgeScore(player);
+  const currentFloor = getXpForLevel(activeLevel);
+  const nextFloor = getXpForLevel(activeLevel + 1);
   const levelSpan = Math.max(1, nextFloor - currentFloor);
-  const levelPct = Math.min(100, Math.round(((player.xp - currentFloor) / levelSpan) * 100));
+  const levelPct = Math.min(100, Math.round(((activeXp - currentFloor) / levelSpan) * 100));
 
   return (
     <div className="border-b border-slate-800/80 bg-[#0A101E]">
@@ -82,7 +96,7 @@ export function ResearcherBar({
             </div>
             <div className="mt-1 flex items-center gap-2">
               <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                Lv.{player.level} ({player.xp} XP)
+                {department === 'ipa' ? 'IPA ' : ''}Lv.{activeLevel} ({activeXp} XP)
               </span>
               <div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-800">
                 <div
@@ -94,6 +108,44 @@ export function ResearcherBar({
           </div>
         </div>
 
+        {/* Department Switcher */}
+        <div
+          role="group"
+          aria-label="Research department"
+          className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#070B14] p-1"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              soundFX.click();
+              onSwitchDepartment('biology');
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              department === 'biology'
+                ? 'bg-cyan-500/20 text-cyan-300'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Dna className="h-3.5 w-3.5" />
+            Biology
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundFX.click();
+              onSwitchDepartment('ipa');
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              department === 'ipa'
+                ? 'bg-cyan-500/20 text-cyan-300'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Atom className="h-3.5 w-3.5" />
+            IPA Kelas IX
+          </button>
+        </div>
+
         {/* Key Metrics & Audio / Auth / Reset Controls */}
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <div className="flex items-center gap-3 font-mono tabular-nums text-slate-300">
@@ -102,7 +154,7 @@ export function ResearcherBar({
             </span>
             <span className="text-slate-700" aria-hidden="true">/</span>
             <span>
-              Coins: <strong className="text-amber-300">{player.coins}</strong>
+              Coins: <strong className="text-amber-300">{activeCoins}</strong>
             </span>
             <span className="text-slate-700" aria-hidden="true">/</span>
             <span className="inline-flex items-center gap-1">
